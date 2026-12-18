@@ -17,3 +17,6 @@ env/
 
 # Notebooks
 .ipynb_checkpoints/
+
+# Snapshot logs
+logs/

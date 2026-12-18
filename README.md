@@ -1,2 +1,76 @@
 # fantasy-bball-savior
-I need this bad boy to save me from punishment
+
+A decision tool for one ESPN head-to-head **points** league. It answers one
+question: *given my roster, my opponent's, and who is available, which pickup
+raises my chance of winning this week the most?*
+
+Roadmap: [`PLAN.md`](PLAN.md). Rules for working on it: [`CLAUDE.md`](CLAUDE.md).
+
+## Status
+| Milestone | State |
+|---|---|
+| 0. Safe setup | done |
+| 1. Connect and save daily snapshots | built; first live run pending |
+| 2-6. Scoring, projections, simulator, pickups, scorecard | not started |
+
+Nothing here writes to ESPN. The tool is read-only.
+
+## Setup
+```bash
+pip install -r requirements.txt
+cp .env.example .env
+```
+Fill in `LEAGUE_ID` in `.env`. The league ID is the `leagueId=` number in your
+ESPN league URL. For a public league, leave `ESPN_S2` and `SWID` blank. For a
+private league, copy those two cookies from your browser. `.env` is gitignored.
+
+## Daily snapshot
+```bash
+python -m src.snapshot            # season 2026-27 (ESPN calls it 2027)
+python -m src.snapshot --year 2027
+```
+It first checks that the league's scoring matches
+[`config/scoring_weights.json`](config/scoring_weights.json) and that the season
+year is right. If either is off, it stops and saves nothing. Otherwise it
+writes `data/raw/YYYY-MM-DD/` (gitignored):
+
+| File | Contents |
+|---|---|
+| `league_raw.json` | ESPN's raw response, kept so it can be re-parsed later |
+| `settings.json` | season, matchup period, lineup slots, acquisition limit per matchup |
+| `teams.csv` | team id, record, adds used this matchup (no names) |
+| `rosters.csv` | every rostered player and lineup slot |
+| `matchups.csv` | this period's matchups and running totals |
+| `free_agents.csv` | top free agents with season and ESPN-projected averages |
+
+Why daily: the free-agent pool changes every day, and past pools can't be
+fetched later. Missed days are gaps in the backtest.
+
+### Run it automatically
+**Mac / Linux (cron):** run `crontab -e` and add a line like this one, which runs
+every day at 9:07 am:
+```
+7 9 * * * /full/path/to/fantasy-bball-savior/scripts/daily_snapshot.sh
+```
+If you use a virtual env, put `PYTHON=/full/path/to/.venv/bin/python` before
+the script path. Output goes to `logs/snapshot.log` (gitignored).
+
+**Windows (Task Scheduler):** create a daily basic task. Set the program to
+`python`, the arguments to `-m src.snapshot`, and "Start in" to the repo folder.
+
+**Limit:** this only runs while the computer is on and awake. A day it's off is
+a missed snapshot. On a Mac, `pmset` can wake the machine for it.
+
+## Tests
+```bash
+pytest
+```
+The tests run offline against a hand-made copy of ESPN's JSON format. They never
+touch the network.
+
+## Layout
+- `src/espn_client.py`: the only code that talks to ESPN (the library is unofficial and can break)
+- `src/snapshot.py`: the daily snapshot command
+- `config/scoring_weights.json`: the one place scoring weights live
+- `data/raw/`: real league data, never committed
+- `data/sample/`: anonymized data, safe to commit

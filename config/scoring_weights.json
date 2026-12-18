@@ -1,0 +1,11 @@
+{
+  "_comment": "Fantasy points per stat. The only place weights live. espn_stat_id maps each stat to ESPN's scoring settings.",
+  "weights": {
+    "PTS": 1, "3PM": 1, "FGM": 2, "FGA": -1, "FTM": 1, "FTA": -1,
+    "REB": 1, "AST": 2, "STL": 4, "BLK": 4, "TOV": -2
+  },
+  "espn_stat_id": {
+    "PTS": 0, "BLK": 1, "STL": 2, "AST": 3, "REB": 6, "TOV": 11,
+    "FGM": 13, "FGA": 14, "FTM": 15, "FTA": 16, "3PM": 17
+  }
+}
