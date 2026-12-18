@@ -99,11 +99,31 @@ def test_missing_league_id_gives_clear_error(tmp_path, monkeypatch):
 
 
 def test_public_league_needs_only_league_id(tmp_path, monkeypatch):
-    for k in ("LEAGUE_ID", "ESPN_S2", "SWID"):
+    for k in ("LEAGUE_ID", "ESPN_S2", "SWID", "MY_TEAM_ID"):
         monkeypatch.delenv(k, raising=False)
     env = tmp_path / ".env"
     env.write_text("LEAGUE_ID=12345\nESPN_S2=\nSWID=\n")
-    assert espn.load_env(env) == {"league_id": 12345, "espn_s2": None, "swid": None}
+    creds = espn.load_env(env)
+    assert creds == {"league_id": 12345, "espn_s2": None, "swid": None, "my_team_id": None}
+    with pytest.raises(espn.ConfigError, match="MY_TEAM_ID"):
+        espn.require_my_team_id(creds)
+
+
+def test_my_team_id_is_read(tmp_path, monkeypatch):
+    for k in ("LEAGUE_ID", "MY_TEAM_ID"):
+        monkeypatch.delenv(k, raising=False)
+    env = tmp_path / ".env"
+    env.write_text("LEAGUE_ID=12345\nMY_TEAM_ID=7\n")
+    assert espn.require_my_team_id(espn.load_env(env)) == 7
+
+
+def test_team_name_in_my_team_id_is_rejected(tmp_path, monkeypatch):
+    for k in ("LEAGUE_ID", "MY_TEAM_ID"):
+        monkeypatch.delenv(k, raising=False)
+    env = tmp_path / ".env"
+    env.write_text("LEAGUE_ID=12345\nMY_TEAM_ID=Some Team\n")
+    with pytest.raises(espn.ConfigError, match="number"):
+        espn.load_env(env)
 
 
 # ---- raw JSON parsing
@@ -112,6 +132,9 @@ def test_settings_parsing():
     assert espn.season_year(FAKE_RAW) == 2027
     assert espn.current_matchup_period(FAKE_RAW) == 8
     assert espn.matchup_acquisition_limit(FAKE_RAW) == 4
+    raw = copy.deepcopy(FAKE_RAW)
+    raw["settings"]["acquisitionSettings"]["matchupAcquisitionLimit"] = 1.0
+    assert repr(espn.matchup_acquisition_limit(raw)) == "1"
     assert espn.lineup_slots(FAKE_RAW) == {"PG": 1, "SG": 1, "C": 1, "UT": 3, "BE": 3, "IR": 1}
 
 

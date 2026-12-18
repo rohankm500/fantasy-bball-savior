@@ -58,6 +58,10 @@ league settings. Never hardcode a guess.
 - Before every commit, check the staged diff for all of the above.
 
 ## Modeling rules
+- Scope: snapshots save the whole league (one ESPN request either way, and lost
+  days can't be recovered). Simulation and pickup ranking focus on my team,
+  identified only by `MY_TEAM_ID` in `.env`, never by name. The scorecard
+  grades every matchup.
 - Use only information available at prediction time. No future data in backtests.
 - Seed every simulation so results can be reproduced.
 - Compare every model with a simple baseline, such as season average times games left.

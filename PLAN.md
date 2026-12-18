@@ -49,13 +49,16 @@ Estimate each player's average, game-to-game spread, and chance of playing.
 For each remaining day, choose the best legal lineup for both teams, draw player
 scores, and add them to the current totals. Repeat thousands of times.
 
+Scope: in normal use, simulate only my matchup (`MY_TEAM_ID` against this week's
+opponent). The other matchups are simulated only for the scorecard.
+
 **Done when:** it outputs a win probability and a likely score range, and an
 evenly matched test case lands near 50%.
 
 ### 5. Pickup ranker
 For each realistic add and drop pair, rerun the simulation and measure the
 change in win probability. Use the same random draws for every comparison so
-noise does not decide the ranking.
+noise does not decide the ranking. Only moves for my roster are considered.
 
 - **Add budget.** Adds are limited per matchup. Each move costs one add, and the
   ranker never suggests more moves than the adds left. It works greedily: it
@@ -75,7 +78,9 @@ Save predictions before games start, then compare them with results.
 
 - Projections: average error against the baseline
 - Win odds: Brier score, plus whether 70% calls win about 70% of the time
-- Predict every matchup in the league, not just mine, to get more data
+- Predict every matchup in the league, not just mine. About 100 graded matchups
+  a season instead of about 20, which is enough to start judging calibration.
+  The extra cost is a few simulations a week.
 
 **Done when:** one command updates the scorecard and the README shows it, wins
 and misses included.

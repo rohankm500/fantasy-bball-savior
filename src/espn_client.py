@@ -43,7 +43,7 @@ def load_env(env_path: Path | None = None) -> dict:
     path = env_path or REPO_ROOT / ".env"
     values = dotenv_values(path) if Path(path).exists() else {}
     # Real environment variables win over the file (handy for schedulers).
-    merged = {k: os.environ.get(k) or values.get(k) or "" for k in ("LEAGUE_ID", "ESPN_S2", "SWID")}
+    merged = {k: os.environ.get(k) or values.get(k) or "" for k in ("LEAGUE_ID", "ESPN_S2", "SWID", "MY_TEAM_ID")}
 
     if not merged["LEAGUE_ID"]:
         raise ConfigError(
@@ -51,11 +51,23 @@ def load_env(env_path: Path | None = None) -> dict:
         )
     if not merged["LEAGUE_ID"].isdigit():
         raise ConfigError("LEAGUE_ID in .env should be a number.")
+    if merged["MY_TEAM_ID"] and not merged["MY_TEAM_ID"].isdigit():
+        raise ConfigError("MY_TEAM_ID in .env should be a number (team_id in teams.csv).")
     return {
         "league_id": int(merged["LEAGUE_ID"]),
         "espn_s2": merged["ESPN_S2"] or None,
         "swid": merged["SWID"] or None,
+        "my_team_id": int(merged["MY_TEAM_ID"]) if merged["MY_TEAM_ID"] else None,
     }
+
+
+def require_my_team_id(creds: dict) -> int:
+    """MY_TEAM_ID, for code that focuses on my matchup. Errors clearly if unset."""
+    if creds.get("my_team_id") is None:
+        raise ConfigError(
+            "MY_TEAM_ID is not set. Add your team number (team_id in teams.csv) to .env."
+        )
+    return creds["my_team_id"]
 
 
 def load_weights(path: Path = WEIGHTS_PATH) -> dict:
@@ -157,7 +169,7 @@ def lineup_slots(raw: dict) -> dict[str, int]:
 def matchup_acquisition_limit(raw: dict) -> int | None:
     """Max adds per matchup. ESPN uses -1 for no limit; returned as None."""
     limit = raw["settings"].get("acquisitionSettings", {}).get("matchupAcquisitionLimit")
-    return None if limit is None or limit < 0 else limit
+    return None if limit is None or limit < 0 else int(limit)
 
 
 def teams_table(raw: dict) -> pd.DataFrame:

@@ -27,7 +27,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        league = espn.connect(args.year)
+        creds = espn.load_env()
+        league = espn.connect(args.year, creds)
         raw = espn.fetch_raw_league(league)
     except espn.ConfigError as e:
         print(f"Config problem: {e}")
@@ -76,6 +77,15 @@ def main(argv: list[str] | None = None) -> int:
     }
     with open(out / "settings.json", "w") as f:
         json.dump(settings, f, indent=2)
+
+    my_id = creds["my_team_id"]
+    if my_id is None:
+        print("MY_TEAM_ID not set in .env (needed from Milestone 4 on).")
+    elif my_id in set(teams["team_id"]):
+        print(f"MY_TEAM_ID found in league; adds used this matchup: "
+              f"{int(teams.set_index('team_id').loc[my_id, 'adds_used_this_matchup'])}")
+    else:
+        print("MY_TEAM_ID is not a team in this league. Check teams.csv.")
 
     limit = settings["matchup_acquisition_limit"]
     print(f"Season {settings['season_year']}, matchup period {settings['matchup_period']}")

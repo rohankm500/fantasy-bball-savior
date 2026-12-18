@@ -24,6 +24,11 @@ Fill in `LEAGUE_ID` in `.env`. The league ID is the `leagueId=` number in your
 ESPN league URL. For a public league, leave `ESPN_S2` and `SWID` blank. For a
 private league, copy those two cookies from your browser. `.env` is gitignored.
 
+Also set `MY_TEAM_ID` to your team's number: the `team_id` column in
+`teams.csv` after the first snapshot. Use the number, never the team name.
+Simulations and pickups focus on that team. Snapshots still save the whole
+league, since ESPN returns it in one request and past days can't be re-fetched.
+
 ## Daily snapshot
 ```bash
 python -m src.snapshot            # season 2026-27 (ESPN calls it 2027)
