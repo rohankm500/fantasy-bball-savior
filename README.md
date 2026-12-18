@@ -52,19 +52,20 @@ Why daily: the free-agent pool changes every day, and past pools can't be
 fetched later. Missed days are gaps in the backtest.
 
 ### Run it automatically
-**Mac / Linux (cron):** run `crontab -e` and add a line like this one, which runs
-every day at 9:07 am:
+**Mac (launchd, recommended):**
+```bash
+scripts/install_launchd.sh
 ```
-7 9 * * * /full/path/to/fantasy-bball-savior/scripts/daily_snapshot.sh
-```
-If you use a virtual env, put `PYTHON=/full/path/to/.venv/bin/python` before
-the script path. Output goes to `logs/snapshot.log` (gitignored).
+This runs the snapshot daily at 9:07 am. Use `--hour 7` for a different hour,
+`--dry-run` to preview the job file, or `--uninstall` to remove it. If the Mac is
+asleep at that time, launchd runs the job when it wakes. If the Mac is shut
+down, that day is skipped. Output goes to `logs/snapshot.log` (gitignored).
+
+**Linux (cron):** add `7 9 * * * /full/path/to/scripts/daily_snapshot.sh` with
+`crontab -e`.
 
 **Windows (Task Scheduler):** create a daily basic task. Set the program to
 `python`, the arguments to `-m src.snapshot`, and "Start in" to the repo folder.
-
-**Limit:** this only runs while the computer is on and awake. A day it's off is
-a missed snapshot. On a Mac, `pmset` can wake the machine for it.
 
 ## Tests
 ```bash
