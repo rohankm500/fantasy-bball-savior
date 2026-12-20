@@ -70,6 +70,20 @@ def require_my_team_id(creds: dict) -> int:
     return creds["my_team_id"]
 
 
+ADDS_OVERRIDE_PATH = REPO_ROOT / "config" / "adds_override.local.json"
+
+
+def load_adds_override(path: Path = ADDS_OVERRIDE_PATH) -> dict | None:
+    """Optional manual add limit: {"matchup_period": 9, "limit": 7}. Gitignored."""
+    if not Path(path).exists():
+        return None
+    with open(path) as f:
+        data = json.load(f)
+    if not isinstance(data.get("matchup_period"), int) or not isinstance(data.get("limit"), int):
+        raise ConfigError(f"{Path(path).name} needs integer matchup_period and limit.")
+    return data
+
+
 def load_weights(path: Path = WEIGHTS_PATH) -> dict:
     """Return {'weights': {stat: pts}, 'espn_stat_id': {stat: id}}."""
     with open(path) as f:
@@ -166,10 +180,38 @@ def lineup_slots(raw: dict) -> dict[str, int]:
     return {SLOT_NAMES.get(int(k), str(k)): v for k, v in counts.items() if v}
 
 
-def matchup_acquisition_limit(raw: dict) -> int | None:
-    """Max adds per matchup. ESPN uses -1 for no limit; returned as None."""
-    limit = raw["settings"].get("acquisitionSettings", {}).get("matchupAcquisitionLimit")
-    return None if limit is None or limit < 0 else int(limit)
+def acquisition_budget(raw: dict, days_in_matchup: int | None = None,
+                       override: dict | None = None) -> dict:
+    """This matchup's add limit and where it came from.
+
+    Returns {'limit': int or None, 'source': str}. Order of trust:
+    1. A manual override for the current matchup period (ignored for any other
+       period, so last week's number never carries over).
+    2. ESPN's setting. If the league limits adds per day (scoring period), the
+       matchup limit is that number times the days in the matchup.
+    ESPN uses -1 for no limit.
+    """
+    period = current_matchup_period(raw)
+    if override and override.get("matchup_period") == period:
+        return {"limit": int(override["limit"]), "source": "manual override"}
+
+    acq = raw["settings"].get("acquisitionSettings", {})
+    base = acq.get("matchupAcquisitionLimit")
+    if base is None or base < 0:
+        return {"limit": None, "source": "ESPN: no limit"}
+    base = int(base)
+    if not acq.get("matchupLimitPerScoringPeriod"):
+        return {"limit": base, "source": "ESPN: per matchup"}
+    if days_in_matchup:
+        return {"limit": base * days_in_matchup,
+                "source": f"ESPN: {base} per day x {days_in_matchup} days"}
+    return {"limit": None,
+            "source": f"ESPN: {base} per day, days in matchup unknown; set an override"}
+
+
+def adds_left(limit: int | None, used: int) -> int | None:
+    """Adds remaining this matchup (None means no limit or unknown)."""
+    return None if limit is None else max(limit - used, 0)
 
 
 def teams_table(raw: dict) -> pd.DataFrame:

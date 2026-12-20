@@ -42,7 +42,7 @@ writes `data/raw/YYYY-MM-DD/` (gitignored):
 | File | Contents |
 |---|---|
 | `league_raw.json` | ESPN's raw response, kept so it can be re-parsed later |
-| `settings.json` | season, matchup period, lineup slots, acquisition limit per matchup |
+| `settings.json` | season, matchup period, lineup slots, this matchup's add limit (and its source), my adds used and left |
 | `teams.csv` | team id, record, adds used this matchup (no names) |
 | `rosters.csv` | every rostered player and lineup slot |
 | `matchups.csv` | this period's matchups and running totals |
@@ -50,6 +50,18 @@ writes `data/raw/YYYY-MM-DD/` (gitignored):
 
 Why daily: the free-agent pool changes every day, and past pools can't be
 fetched later. Missed days are gaps in the backtest.
+
+### Setting this matchup's add limit
+If your league limits adds **per day**, ESPN's data gives the daily number, not
+the matchup total. Until the tool reads matchup lengths itself, tell it the
+limit at the start of each matchup with a gitignored file,
+`config/adds_override.local.json`:
+```json
+{"matchup_period": 9, "limit": 7}
+```
+`matchup_period` is printed by every snapshot. The override applies only to
+that period, so a stale number is never used for next week. The snapshot shows
+the limit, where it came from, and your adds left.
 
 ### Run it automatically
 **Mac (launchd, recommended):**

@@ -73,24 +73,45 @@ def main(argv: list[str] | None = None) -> int:
         "season_year": espn.season_year(raw),
         "matchup_period": espn.current_matchup_period(raw),
         "lineup_slots": espn.lineup_slots(raw),
-        "matchup_acquisition_limit": espn.matchup_acquisition_limit(raw),
     }
-    with open(out / "settings.json", "w") as f:
-        json.dump(settings, f, indent=2)
+    try:
+        override = espn.load_adds_override()
+    except espn.ConfigError as e:
+        print(f"Ignoring add-limit override: {e}")
+        override = None
+    # Days in the matchup: not wired in yet (pending a check of ESPN's data),
+    # so a per-day league needs the override for now.
+    budget = espn.acquisition_budget(raw, days_in_matchup=None, override=override)
+    settings["matchup_acquisition_limit"] = budget["limit"]
+    settings["matchup_acquisition_limit_source"] = budget["source"]
+
+    limit = budget["limit"]
+    limit_text = "unknown" if limit is None and "unknown" in budget["source"] else (
+        "none" if limit is None else str(limit))
 
     my_id = creds["my_team_id"]
+    my_adds = None
     if my_id is None:
         print("MY_TEAM_ID not set in .env (needed from Milestone 4 on).")
     elif my_id in set(teams["team_id"]):
-        print(f"MY_TEAM_ID found in league; adds used this matchup: "
-              f"{int(teams.set_index('team_id').loc[my_id, 'adds_used_this_matchup'])}")
+        my_adds = int(teams.set_index("team_id").loc[my_id, "adds_used_this_matchup"])
+        left = espn.adds_left(limit, my_adds)
+        print(f"MY_TEAM_ID found in league; adds used this matchup: {my_adds}, "
+              f"adds left: {'unknown' if left is None else left}")
+        if limit is not None and my_adds > limit:
+            print(f"WARNING: {my_adds} adds used but limit is {limit}. "
+                  "The limit reading is probably wrong; set an override.")
     else:
         print("MY_TEAM_ID is not a team in this league. Check teams.csv.")
 
-    limit = settings["matchup_acquisition_limit"]
+    settings["my_adds_used"] = my_adds
+    settings["my_adds_left"] = espn.adds_left(limit, my_adds) if my_adds is not None else None
+    with open(out / "settings.json", "w") as f:
+        json.dump(settings, f, indent=2)
+
     print(f"Season {settings['season_year']}, matchup period {settings['matchup_period']}")
     print(f"Lineup slots: {settings['lineup_slots']}")
-    print(f"Acquisition limit per matchup: {'none' if limit is None else limit}")
+    print(f"Acquisition limit this matchup: {limit_text} ({budget['source']})")
     print(f"Saved {len(teams)} teams, {len(rosters)} rostered players, "
           f"{len(matchups)} matchups, {len(free_agents)} free agents")
     print(f"Snapshot: data/raw/{out.name}/")

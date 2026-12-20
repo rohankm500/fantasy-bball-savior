@@ -131,17 +131,65 @@ def test_team_name_in_my_team_id_is_rejected(tmp_path, monkeypatch):
 def test_settings_parsing():
     assert espn.season_year(FAKE_RAW) == 2027
     assert espn.current_matchup_period(FAKE_RAW) == 8
-    assert espn.matchup_acquisition_limit(FAKE_RAW) == 4
-    raw = copy.deepcopy(FAKE_RAW)
-    raw["settings"]["acquisitionSettings"]["matchupAcquisitionLimit"] = 1.0
-    assert repr(espn.matchup_acquisition_limit(raw)) == "1"
     assert espn.lineup_slots(FAKE_RAW) == {"PG": 1, "SG": 1, "C": 1, "UT": 3, "BE": 3, "IR": 1}
 
 
-def test_no_acquisition_limit_is_none():
+# ---- acquisition budget (FAKE_RAW is matchup period 8)
+
+def _raw_with_acq(**acq):
     raw = copy.deepcopy(FAKE_RAW)
-    raw["settings"]["acquisitionSettings"]["matchupAcquisitionLimit"] = -1
-    assert espn.matchup_acquisition_limit(raw) is None
+    raw["settings"]["acquisitionSettings"] = acq
+    return raw
+
+
+def test_per_matchup_limit_is_flat():
+    b = espn.acquisition_budget(_raw_with_acq(matchupAcquisitionLimit=4))
+    assert b == {"limit": 4, "source": "ESPN: per matchup"}
+
+
+def test_per_day_limit_times_days():
+    raw = _raw_with_acq(matchupAcquisitionLimit=1.0, matchupLimitPerScoringPeriod=True)
+    b = espn.acquisition_budget(raw, days_in_matchup=7)
+    assert b["limit"] == 7 and repr(b["limit"]) == "7"
+
+
+def test_per_day_limit_without_days_is_unknown_not_a_guess():
+    raw = _raw_with_acq(matchupAcquisitionLimit=1, matchupLimitPerScoringPeriod=True)
+    b = espn.acquisition_budget(raw)
+    assert b["limit"] is None and "unknown" in b["source"]
+
+
+def test_no_acquisition_limit_is_none():
+    b = espn.acquisition_budget(_raw_with_acq(matchupAcquisitionLimit=-1))
+    assert b["limit"] is None and "no limit" in b["source"]
+
+
+def test_override_for_current_period_wins():
+    raw = _raw_with_acq(matchupAcquisitionLimit=1, matchupLimitPerScoringPeriod=True)
+    b = espn.acquisition_budget(raw, override={"matchup_period": 8, "limit": 7})
+    assert b == {"limit": 7, "source": "manual override"}
+
+
+def test_override_for_old_period_is_ignored():
+    raw = _raw_with_acq(matchupAcquisitionLimit=4)
+    b = espn.acquisition_budget(raw, override={"matchup_period": 7, "limit": 9})
+    assert b["limit"] == 4
+
+
+def test_adds_left():
+    assert espn.adds_left(7, 4) == 3
+    assert espn.adds_left(7, 9) == 0
+    assert espn.adds_left(None, 4) is None
+
+
+def test_override_file(tmp_path):
+    f = tmp_path / "adds_override.local.json"
+    assert espn.load_adds_override(f) is None
+    f.write_text('{"matchup_period": 9, "limit": 7}')
+    assert espn.load_adds_override(f) == {"matchup_period": 9, "limit": 7}
+    f.write_text('{"matchup_period": 9, "limit": "seven"}')
+    with pytest.raises(espn.ConfigError):
+        espn.load_adds_override(f)
 
 
 def test_adds_used_counts_only_current_matchup():
