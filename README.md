@@ -1,2 +1,30 @@
 # fantasy-bball-savior
 I need this bad boy to save me from punishment
+
+## Status
+Milestone 1 of [PLAN.md](PLAN.md): connect to ESPN and save a daily snapshot.
+
+## Setup
+```bash
+pip install -r requirements.txt
+cp .env.example .env   # then fill in LEAGUE_ID, ESPN_S2, SWID
+```
+Credentials can also come from environment variables. They are never printed.
+
+## Daily snapshot
+```bash
+python -m src.snapshot
+```
+Each run checks the league's scoring against `config/league_config.py` and
+stops if they differ. It then saves settings, all rosters, the current matchup,
+the top 250 free agents, and adds used per matchup to
+`data/raw/snapshots/<date>_sp<scoring day>.json`. That folder is gitignored
+because it holds real names. Run it once a day: the free-agent pool cannot be
+rebuilt later.
+
+All ESPN access lives in `src/espn_client.py`, and it is read-only.
+
+## Tests
+```bash
+python -m pytest
+```

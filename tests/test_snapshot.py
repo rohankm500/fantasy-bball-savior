@@ -1,0 +1,104 @@
+"""Offline tests for Milestone 1. No network, no real league data."""
+
+import json
+
+import pytest
+
+from config.league_config import SCORING_WEIGHTS
+from src import espn_client
+from src.snapshot import (
+    ScoringMismatchError,
+    check_scoring,
+    save_snapshot,
+    scoring_differences,
+    summary_lines,
+)
+
+# ESPN stat ids paired with the league's points, as the raw payload sends them.
+RAW_SCORING_ITEMS = [
+    (0, 1.0), (17, 1.0), (13, 2.0), (14, -1.0), (15, 1.0), (16, -1.0),
+    (6, 1.0), (3, 2.0), (2, 4.0), (1, 4.0), (11, -2.0),
+]
+
+
+def raw_settings(items=RAW_SCORING_ITEMS):
+    return {"scoringSettings": {"scoringItems": [
+        {"statId": sid, "points": pts, "pointsOverrides": {}} for sid, pts in items
+    ]}}
+
+
+def fake_snapshot(weights=None):
+    return {
+        "meta": {"taken_at_utc": "2026-12-21T15:00:00+00:00", "season_year": 2027,
+                 "current_matchup_period": 9, "current_scoring_period": 62,
+                 "my_team_id": 1},
+        "settings": {"scoring_weights": weights or dict(SCORING_WEIGHTS),
+                     "lineup_slots": {"PG": 1, "UT": 3},
+                     "acquisitions": {"matchup_acquisition_limit": 1.0,
+                                      "matchup_limit_per_scoring_period": True}},
+        "teams": [{"team_id": 1, "roster": [{}] * 13, "adds_this_matchup": 2}],
+        "matchups": [{}],
+        "free_agents": [{}] * 5,
+    }
+
+
+def test_espn_stat_ids_translate_to_config_weights():
+    weights = espn_client.scoring_weights_from_raw(raw_settings())
+    assert scoring_differences(weights, SCORING_WEIGHTS) == []
+
+
+def test_matching_scoring_passes():
+    check_scoring(dict(SCORING_WEIGHTS))
+
+
+def test_changed_weight_stops():
+    league = dict(SCORING_WEIGHTS, STL=3)
+    with pytest.raises(ScoringMismatchError, match="STL: league 3, config 4"):
+        check_scoring(league)
+
+
+def test_extra_league_stat_stops():
+    league = dict(SCORING_WEIGHTS, DD=5)
+    with pytest.raises(ScoringMismatchError, match="DD"):
+        check_scoring(league)
+
+
+def test_missing_league_stat_stops():
+    league = {k: v for k, v in SCORING_WEIGHTS.items() if k != "BLK"}
+    with pytest.raises(ScoringMismatchError, match="BLK"):
+        check_scoring(league)
+
+
+def test_snapshot_written_with_date_and_day(tmp_path):
+    path = save_snapshot(fake_snapshot(), root=tmp_path)
+    assert path.name == "2026-12-21_sp062.json"
+    assert json.loads(path.read_text())["meta"]["season_year"] == 2027
+
+
+def test_snapshot_refuses_to_overwrite(tmp_path):
+    save_snapshot(fake_snapshot(), root=tmp_path)
+    with pytest.raises(FileExistsError):
+        save_snapshot(fake_snapshot(), root=tmp_path)
+
+
+def test_mismatched_scoring_writes_nothing(tmp_path):
+    with pytest.raises(ScoringMismatchError):
+        save_snapshot(fake_snapshot(dict(SCORING_WEIGHTS, AST=1)), root=tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_summary_has_no_names():
+    snap = fake_snapshot()
+    snap["teams"][0]["name"] = "Secret Team Name"
+    assert "Secret Team Name" not in "\n".join(summary_lines(snap))
+
+
+def test_missing_credentials_names_variable_not_value(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)  # no .env here
+    monkeypatch.setenv("ESPN_S2", "fake-s2-value")
+    monkeypatch.setenv("SWID", "fake-swid-value")
+    monkeypatch.delenv("LEAGUE_ID", raising=False)
+    with pytest.raises(espn_client.MissingCredentialsError) as err:
+        espn_client.load_credentials()
+    assert "LEAGUE_ID" in str(err.value)
+    assert "fake" not in str(err.value)
