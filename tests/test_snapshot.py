@@ -1,6 +1,6 @@
 """Offline tests for Milestone 1. No network, no real league data."""
 
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -12,6 +12,7 @@ from src.snapshot import (
     check_add_limit,
     load_snapshot,
     missing_dates,
+    nba_date,
     check_scoring,
     save_snapshot,
     scoring_differences,
@@ -151,3 +152,26 @@ def test_missing_dates_finds_gaps(tmp_path):
 
 def test_missing_dates_empty_when_no_snapshots(tmp_path):
     assert missing_dates(tmp_path / "nope") == []
+
+
+def test_us_evening_run_keeps_the_eastern_date(tmp_path):
+    # 02:00 UTC on Dec 21 is 9 PM Eastern on Dec 20.
+    snap = fake_snapshot()
+    snap["meta"]["taken_at_utc"] = "2026-12-21T02:00:00+00:00"
+    assert save_snapshot(snap, root=tmp_path).name == "2026-12-20_sp062.json.gz"
+
+
+def test_nba_date_rolls_over_at_eastern_midnight():
+    assert nba_date(datetime(2026, 12, 21, 4, 59, tzinfo=timezone.utc)) == date(2026, 12, 20)
+    assert nba_date(datetime(2026, 12, 21, 5, 0, tzinfo=timezone.utc)) == date(2026, 12, 21)
+
+
+def test_second_run_same_day_skips_without_calling_espn(tmp_path, monkeypatch, capsys):
+    import sys
+    from src import snapshot
+
+    (tmp_path / f"{nba_date()}_sp001.json.gz").write_text("")
+    monkeypatch.setattr(snapshot, "RAW_DIR", tmp_path)
+    monkeypatch.setitem(sys.modules, "src.espn_client", None)  # import would fail
+    snapshot.main([])
+    assert "Already have a snapshot" in capsys.readouterr().out

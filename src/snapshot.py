@@ -16,6 +16,7 @@ import sys
 import warnings
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from config.league_config import (
     ADD_LIMIT,
@@ -24,6 +25,10 @@ from config.league_config import (
     SCORING_WEIGHTS,
     SEASON_YEAR,
 )
+
+# The NBA schedules its day in US Eastern time, so snapshots are dated that way.
+# A 9 PM Pacific run is still "today", not tomorrow as a UTC date would say.
+NBA_TZ = ZoneInfo("America/New_York")
 
 RAW_DIR = Path(__file__).resolve().parent.parent / "data" / "raw" / "snapshots"
 
@@ -88,9 +93,15 @@ def check_add_limit(acquisitions, limit=ADD_LIMIT, period=ADD_LIMIT_PERIOD):
     return diffs
 
 
+def nba_date(moment=None):
+    """The NBA (US Eastern) calendar date for a UTC datetime, default now."""
+    moment = moment or datetime.now(timezone.utc)
+    return moment.astimezone(NBA_TZ).date()
+
+
 def snapshot_path(data, root=RAW_DIR):
-    """data/raw/snapshots/<date>_sp<scoring period>.json.gz, date in UTC."""
-    day = data["meta"]["taken_at_utc"][:10]
+    """data/raw/snapshots/<Eastern date>_sp<scoring period>.json.gz"""
+    day = nba_date(datetime.fromisoformat(data["meta"]["taken_at_utc"]))
     sp = data["meta"]["current_scoring_period"]
     return Path(root) / f"{day}_sp{sp:03d}.json.gz"
 
@@ -118,7 +129,7 @@ def load_snapshot(path):
 
 
 def snapshot_dates(root=RAW_DIR):
-    """Dates (UTC) that have at least one snapshot."""
+    """Eastern dates that have at least one snapshot."""
     root = Path(root)
     if not root.exists():
         return set()
@@ -130,7 +141,7 @@ def missing_dates(root=RAW_DIR, today=None):
     have = snapshot_dates(root)
     if not have:
         return []
-    today = today or datetime.now(timezone.utc).date()
+    today = today or nba_date()
     day, gaps = min(have), []
     while day <= today:
         if day not in have:
@@ -177,7 +188,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="list missing days")
     if parser.parse_args(argv).check:
-        sys.exit(check_main())
+        sys.exit(check_main(RAW_DIR))
+
+    today = nba_date()
+    if today in snapshot_dates(RAW_DIR):
+        print(f"Already have a snapshot for {today} (US Eastern). Nothing to do.")
+        return
 
     from src import espn_client
 
