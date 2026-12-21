@@ -1,15 +1,20 @@
 """Save a dated snapshot of the league: settings, rosters, matchup, free agents.
 
 Run from the repo root:
-    python -m src.snapshot
+    python -m src.snapshot           # take today's snapshot
+    python -m src.snapshot --check   # list missing days, exit 1 if any
 
 Snapshots go to data/raw/ (gitignored) because they hold real names.
 The free-agent pool changes daily and cannot be rebuilt later, so run this
 once a day.
 """
 
+import argparse
+import gzip
 import json
+import sys
 import warnings
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from config.league_config import (
@@ -84,22 +89,54 @@ def check_add_limit(acquisitions, limit=ADD_LIMIT, period=ADD_LIMIT_PERIOD):
 
 
 def snapshot_path(data, root=RAW_DIR):
-    """data/raw/snapshots/<date>_sp<scoring period>.json, date in UTC."""
-    date = data["meta"]["taken_at_utc"][:10]
+    """data/raw/snapshots/<date>_sp<scoring period>.json.gz, date in UTC."""
+    day = data["meta"]["taken_at_utc"][:10]
     sp = data["meta"]["current_scoring_period"]
-    return Path(root) / f"{date}_sp{sp:03d}.json"
+    return Path(root) / f"{day}_sp{sp:03d}.json.gz"
 
 
 def save_snapshot(data, root=RAW_DIR):
-    """Check scoring, then write the snapshot. Refuses to overwrite."""
+    """Check scoring, then write the gzipped snapshot. Refuses to overwrite."""
     check_scoring(data["settings"]["scoring_weights"])
     check_add_limit(data["settings"]["acquisitions"])
     path = snapshot_path(data, root)
-    if path.exists():
+    plain = path.with_suffix("")  # older uncompressed snapshots: .json
+    if path.exists() or plain.exists():
         raise FileExistsError(f"Snapshot already exists: {path.name}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, default=str))
+    with gzip.open(path, "wt", encoding="utf-8") as f:
+        json.dump(data, f, default=str)
     return path
+
+
+def load_snapshot(path):
+    """Read a snapshot, gzipped or plain."""
+    path = Path(path)
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def snapshot_dates(root=RAW_DIR):
+    """Dates (UTC) that have at least one snapshot."""
+    root = Path(root)
+    if not root.exists():
+        return set()
+    return {date.fromisoformat(p.name[:10]) for p in root.glob("????-??-??_sp*.json*")}
+
+
+def missing_dates(root=RAW_DIR, today=None):
+    """Days from the first snapshot through today with no snapshot."""
+    have = snapshot_dates(root)
+    if not have:
+        return []
+    today = today or datetime.now(timezone.utc).date()
+    day, gaps = min(have), []
+    while day <= today:
+        if day not in have:
+            gaps.append(day)
+        day += timedelta(days=1)
+    return gaps
 
 
 def summary_lines(data):
@@ -123,7 +160,25 @@ def summary_lines(data):
     ]
 
 
-def main():
+def check_main(root=RAW_DIR):
+    have, gaps = snapshot_dates(root), missing_dates(root)
+    if not have:
+        print("No snapshots yet.")
+        return 1
+    print(f"{len(have)} snapshot days, {min(have)} to {max(have)}")
+    if gaps:
+        print(f"MISSING {len(gaps)} day(s): " + ", ".join(map(str, gaps)))
+        return 1
+    print("No missing days.")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--check", action="store_true", help="list missing days")
+    if parser.parse_args(argv).check:
+        sys.exit(check_main())
+
     from src import espn_client
 
     league = espn_client.connect(SEASON_YEAR)
@@ -132,7 +187,7 @@ def main():
     for line in summary_lines(data):
         print(line)
     print(f"Saved {path.relative_to(RAW_DIR.parent.parent.parent)} "
-          f"({path.stat().st_size / 1e6:.1f} MB)")
+          f"({path.stat().st_size / 1e6:.2f} MB)")
 
 
 if __name__ == "__main__":

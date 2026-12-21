@@ -1,6 +1,6 @@
 """Offline tests for Milestone 1. No network, no real league data."""
 
-import json
+from datetime import date
 
 import pytest
 
@@ -10,6 +10,8 @@ from src.snapshot import (
     AddLimitMismatchWarning,
     ScoringMismatchError,
     check_add_limit,
+    load_snapshot,
+    missing_dates,
     check_scoring,
     save_snapshot,
     scoring_differences,
@@ -73,8 +75,8 @@ def test_missing_league_stat_stops():
 
 def test_snapshot_written_with_date_and_day(tmp_path):
     path = save_snapshot(fake_snapshot(), root=tmp_path)
-    assert path.name == "2026-12-21_sp062.json"
-    assert json.loads(path.read_text())["meta"]["season_year"] == 2027
+    assert path.name == "2026-12-21_sp062.json.gz"
+    assert load_snapshot(path)["meta"]["season_year"] == 2027
 
 
 def test_snapshot_refuses_to_overwrite(tmp_path):
@@ -131,3 +133,21 @@ def test_add_limit_mismatch_still_saves(tmp_path):
     with pytest.warns(AddLimitMismatchWarning):
         path = save_snapshot(snap, root=tmp_path)
     assert path.exists()
+
+
+def test_refuses_when_older_uncompressed_snapshot_exists(tmp_path):
+    (tmp_path / "2026-12-21_sp062.json").write_text("{}")
+    with pytest.raises(FileExistsError):
+        save_snapshot(fake_snapshot(), root=tmp_path)
+
+
+def test_missing_dates_finds_gaps(tmp_path):
+    for name in ("2026-12-21_sp062.json", "2026-12-23_sp064.json.gz"):
+        (tmp_path / name).write_text("")
+    assert missing_dates(tmp_path, today=date(2026, 12, 25)) == [
+        date(2026, 12, 22), date(2026, 12, 24), date(2026, 12, 25)
+    ]
+
+
+def test_missing_dates_empty_when_no_snapshots(tmp_path):
+    assert missing_dates(tmp_path / "nope") == []
