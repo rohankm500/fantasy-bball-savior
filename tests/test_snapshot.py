@@ -7,7 +7,9 @@ import pytest
 from config.league_config import SCORING_WEIGHTS
 from src import espn_client
 from src.snapshot import (
+    AddLimitMismatchWarning,
     ScoringMismatchError,
+    check_add_limit,
     check_scoring,
     save_snapshot,
     scoring_differences,
@@ -102,3 +104,30 @@ def test_missing_credentials_names_variable_not_value(monkeypatch, tmp_path):
         espn_client.load_credentials()
     assert "LEAGUE_ID" in str(err.value)
     assert "fake" not in str(err.value)
+
+
+PER_DAY = {"matchup_acquisition_limit": 1.0, "matchup_limit_per_scoring_period": True}
+
+
+def test_add_limit_matches_config():
+    assert check_add_limit(PER_DAY, limit=1, period="day") == []
+
+
+def test_changed_add_limit_warns():
+    league = dict(PER_DAY, matchup_acquisition_limit=2.0)
+    with pytest.warns(AddLimitMismatchWarning, match="limit: league 2.0, config 1"):
+        check_add_limit(league, limit=1, period="day")
+
+
+def test_changed_add_period_warns():
+    league = dict(PER_DAY, matchup_limit_per_scoring_period=False)
+    with pytest.warns(AddLimitMismatchWarning, match="period: league matchup, config day"):
+        check_add_limit(league, limit=1, period="day")
+
+
+def test_add_limit_mismatch_still_saves(tmp_path):
+    snap = fake_snapshot()
+    snap["settings"]["acquisitions"]["matchup_acquisition_limit"] = 3.0
+    with pytest.warns(AddLimitMismatchWarning):
+        path = save_snapshot(snap, root=tmp_path)
+    assert path.exists()

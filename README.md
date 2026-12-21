@@ -16,7 +16,9 @@ Credentials can also come from environment variables. They are never printed.
 python -m src.snapshot
 ```
 Each run checks the league's scoring against `config/league_config.py` and
-stops if they differ. It then saves settings, all rosters, the current matchup,
+stops if they differ. It also compares the add limit (`ADD_LIMIT`,
+`ADD_LIMIT_PERIOD` in the same file) and warns, but still saves, if ESPN
+reports something different. It then saves settings, all rosters, the current matchup,
 the top 250 free agents, and adds used per matchup to
 `data/raw/snapshots/<date>_sp<scoring day>.json`. That folder is gitignored
 because it holds real names. Run it once a day: the free-agent pool cannot be

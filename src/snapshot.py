@@ -9,9 +9,16 @@ once a day.
 """
 
 import json
+import warnings
 from pathlib import Path
 
-from config.league_config import FREE_AGENT_POOL_SIZE, SCORING_WEIGHTS, SEASON_YEAR
+from config.league_config import (
+    ADD_LIMIT,
+    ADD_LIMIT_PERIOD,
+    FREE_AGENT_POOL_SIZE,
+    SCORING_WEIGHTS,
+    SEASON_YEAR,
+)
 
 RAW_DIR = Path(__file__).resolve().parent.parent / "data" / "raw" / "snapshots"
 
@@ -43,6 +50,39 @@ def check_scoring(league_weights, config_weights=SCORING_WEIGHTS):
         )
 
 
+class AddLimitMismatchWarning(UserWarning):
+    """League add limit differs from config. Snapshot is still saved."""
+
+
+def league_add_limit(acquisitions):
+    """ESPN's add limit as (limit, "day" or "matchup")."""
+    period = "day" if acquisitions["matchup_limit_per_scoring_period"] else "matchup"
+    return acquisitions["matchup_acquisition_limit"], period
+
+
+def add_limit_differences(acquisitions, limit=ADD_LIMIT, period=ADD_LIMIT_PERIOD):
+    league_limit, league_period = league_add_limit(acquisitions)
+    diffs = []
+    if league_limit is None or float(league_limit) != float(limit):
+        diffs.append(f"limit: league {league_limit}, config {limit}")
+    if league_period != period:
+        diffs.append(f"period: league {league_period}, config {period}")
+    return diffs
+
+
+def check_add_limit(acquisitions, limit=ADD_LIMIT, period=ADD_LIMIT_PERIOD):
+    """Warn, never stop: a missed snapshot day can't be recovered."""
+    diffs = add_limit_differences(acquisitions, limit, period)
+    if diffs:
+        warnings.warn(
+            "WARNING: league add limit differs from config/league_config.py: "
+            + "; ".join(diffs) + ". Snapshot saved anyway; update the config.",
+            AddLimitMismatchWarning,
+            stacklevel=2,
+        )
+    return diffs
+
+
 def snapshot_path(data, root=RAW_DIR):
     """data/raw/snapshots/<date>_sp<scoring period>.json, date in UTC."""
     date = data["meta"]["taken_at_utc"][:10]
@@ -53,6 +93,7 @@ def snapshot_path(data, root=RAW_DIR):
 def save_snapshot(data, root=RAW_DIR):
     """Check scoring, then write the snapshot. Refuses to overwrite."""
     check_scoring(data["settings"]["scoring_weights"])
+    check_add_limit(data["settings"]["acquisitions"])
     path = snapshot_path(data, root)
     if path.exists():
         raise FileExistsError(f"Snapshot already exists: {path.name}")
@@ -65,7 +106,9 @@ def summary_lines(data):
     """A short report with counts only: no team or player names."""
     meta, settings = data["meta"], data["settings"]
     me = next(t for t in data["teams"] if t["team_id"] == meta["my_team_id"])
-    acq = settings["acquisitions"]
+    league_limit, league_period = league_add_limit(settings["acquisitions"])
+    match = ("matches config" if not add_limit_differences(settings["acquisitions"])
+             else "DIFFERS from config")
     return [
         f"Season year {meta['season_year']}, matchup {meta['current_matchup_period']}, "
         f"scoring day {meta['current_scoring_period']}",
@@ -74,8 +117,8 @@ def summary_lines(data):
         f"Teams: {len(data['teams'])}, my roster: {len(me['roster'])} players",
         f"Matchups this period: {len(data['matchups'])}",
         f"Free agents saved: {len(data['free_agents'])}",
-        f"Acquisition limit: {acq['matchup_acquisition_limit']} "
-        f"(per scoring period: {acq['matchup_limit_per_scoring_period']})",
+        f"Add limit: {ADD_LIMIT} per {ADD_LIMIT_PERIOD} "
+        f"(league: {league_limit} per {league_period}, {match})",
         f"My adds this matchup: {me['adds_this_matchup']}",
     ]
 

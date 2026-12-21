@@ -23,5 +23,11 @@ SCORING_WEIGHTS = {
     "TO": -2,  # ESPN's abbreviation for turnovers (TOV)
 }
 
+# Add (acquisition) limit. ESPN reports this too; each snapshot compares the
+# two and warns if they differ, but still saves so no day of data is lost.
+# Edit these two lines if the league changes the rule.
+ADD_LIMIT = 1             # adds allowed per period
+ADD_LIMIT_PERIOD = "day"  # "day" (per scoring day) or "matchup"
+
 # How many free agents to save per snapshot, ranked by percent owned.
 FREE_AGENT_POOL_SIZE = 250
