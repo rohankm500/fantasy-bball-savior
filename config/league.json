@@ -1,0 +1,5 @@
+{
+  "_note": "Non-secret league settings. ESPN labels a season by its ending year: 2026-27 is 2027.",
+  "season_year": 2027,
+  "free_agent_pool_size": 250
+}
